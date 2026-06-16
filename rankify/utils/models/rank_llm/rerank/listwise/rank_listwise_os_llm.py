@@ -49,6 +49,7 @@ class RankListwiseOSLLM(ListwiseRankLLM):
         system_message: str = None,
         vllm_batched: bool = False,
         sglang_batched: bool = False,
+        gpu_memory_utilization: float = 0.9,
     ) -> None:
         """
          Creates instance of the RankListwiseOSLLM class, an extension of RankLLM designed for performing listwise ranking of passages using a specified language model. Advanced configurations are supported such as GPU acceleration, variable passage handling, and custom system messages for generating prompts.
@@ -113,7 +114,8 @@ class RankListwiseOSLLM(ListwiseRankLLM):
                 download_dir=os.getenv("HF_HOME"),
                 enforce_eager=False,
                 max_logprobs=30,
-                tensor_parallel_size=num_gpus
+                tensor_parallel_size=num_gpus,
+                gpu_memory_utilization=gpu_memory_utilization,
             )
             self._tokenizer = self._llm.get_tokenizer()
         elif sglang_batched and Engine is None:

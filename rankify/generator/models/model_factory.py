@@ -1,6 +1,4 @@
 import torch
-from rankify.generator.models.fid_model import FiDModel
-from rankify.generator.models.litellm_model import LitellmModel
 from rankify.generator.models.openai_model import OpenAIModel
 from rankify.generator.models.base_rag_model import BaseRAGModel
 from rankify.generator.models.huggingface_model import HuggingFaceModel
@@ -52,8 +50,10 @@ def model_factory(model_name: str, backend: str, method: str, stop_at_period=Fal
         model = load_model(model_name, **kwargs) 
         return HuggingFaceModel(model_name, tokenizer, model, prompt_generator, stop_at_period=stop_at_period)
     elif backend == "fid":
+        from rankify.generator.models.fid_model import FiDModel
         return FiDModel(method, model_name, **kwargs)
     elif backend == "litellm":
+        from rankify.generator.models.litellm_model import LitellmModel
         return LitellmModel(model_name, kwargs["api_key"], prompt_generator)
     elif backend == "vllm":
         return VLLMModel(model_name, prompt_generator, **kwargs)

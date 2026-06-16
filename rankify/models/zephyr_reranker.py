@@ -83,8 +83,11 @@ class ZephyrReranker(BaseRanking):
             "system_message",
             "You are RankLLM, an intelligent assistant that can rank passages based on their relevancy to the query",
         )
+        vllm_batched: bool = kwargs.get("vllm_batched", False)
+        gpu_memory_utilization: float = kwargs.get("gpu_memory_utilization", 0.9)
 
         self.window_size = window_size
+        self._vllm_batched = vllm_batched
         self._reranker = RankListwiseOSLLM(
             model=model_name,
             context_size=context_size,
@@ -95,6 +98,8 @@ class ZephyrReranker(BaseRanking):
             variable_passages=variable_passages,
             window_size=window_size,
             system_message=system_message,
+            vllm_batched=vllm_batched,
+            gpu_memory_utilization=gpu_memory_utilization,
         )
 
     def rank(self, documents: List[Document]) -> List[Document]:
@@ -107,8 +112,48 @@ class ZephyrReranker(BaseRanking):
         Returns:
             List[Document]: The reranked list of **Document** instances with updated `reorder_contexts`.
         """
+        if self._vllm_batched:
+            return self._rank_batched(documents)
         for document in tqdm(documents, desc="Reranking Documents"):
             document = self._rerank_document(document)
+        return documents
+
+    def _rank_batched(self, documents: List[Document]) -> List[Document]:
+        """Batch reranking using vLLM for acceleration."""
+        # Build all requests at once
+        requests = []
+        for doc in documents:
+            request = Request(
+                query={"text": doc.question.question},
+                candidates=[
+                    {"docid": ctx.id, "doc": {"text": ctx.text}, "score": ctx.score}
+                    for ctx in doc.contexts
+                ],
+            )
+            requests.append(request)
+
+        # Batch rerank
+        reranked_results = self._reranker.rerank_batch(
+            requests=requests,
+            rank_start=0,
+            rank_end=100,
+            window_size=self.window_size,
+            step=10,
+            shuffle_candidates=False,
+            logging=False,
+        )
+
+        # Map results back to documents
+        for doc, result in zip(documents, reranked_results):
+            contexts = copy.deepcopy(doc.contexts)
+            docid_to_context = {str(ctx.id): ctx for ctx in contexts}
+            reorder_contexts = []
+            for candidate in result.candidates:
+                d = docid_to_context[str(candidate["docid"])]
+                d.score = candidate["score"]
+                reorder_contexts.append(d)
+            doc.reorder_contexts = reorder_contexts
+
         return documents
 
     def _rerank_document(self, document: Document) -> Document:

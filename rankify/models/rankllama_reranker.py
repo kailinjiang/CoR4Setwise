@@ -119,6 +119,7 @@ class RankLLaMAReranker(BaseRanking):
         )
         self.model = PeftModel.from_pretrained(base_model, model_name)
         self.model = self.model.merge_and_unload()
+        self.model.config.pad_token_id = self.tokenizer.pad_token_id
         self.model.eval()
         self.model.to(self.device)
 

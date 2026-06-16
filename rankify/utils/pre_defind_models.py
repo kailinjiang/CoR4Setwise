@@ -287,6 +287,20 @@ HF_PRE_DEFIND_MODELS ={
         'mistral-7b-v0.2': 'mistralai/Mistral-7B-Instruct-v0.2',
         'mixtral-8x7b': 'mistralai/Mixtral-8x7B-Instruct-v0.1',
     },
+    'rank4gen': {
+        'rank4gen-qwen3-8b': 'JohnnyFan/Rank4Gen-DPO-Qwen3-8B',
+    },
+    'setr': {
+        'setr-qwen3-8b': 'JohnnyFan/SETR-Qwen3-8B',
+        'setr-llama3.1-8b': 'meta-llama/Llama-3.1-8B-Instruct',
+        'setr-mixtral': 'mistralai/Mixtral-8x7B-Instruct-v0.1',
+    },
+    'reasonrank': {
+        'reasonrank-7b': 'Qwen/Qwen2.5-7B-Instruct',
+        'reasonrank-8b': 'meta-llama/Llama-3.1-8B-Instruct',
+        'reasonrank-32b': 'Qwen/Qwen2.5-32B-Instruct',
+        'reasonrank-qwen3-8b': 'Qwen/Qwen3-8B',
+    },
 }
 
 

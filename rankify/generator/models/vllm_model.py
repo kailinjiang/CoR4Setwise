@@ -1,6 +1,6 @@
 from rankify.generator.models.base_rag_model import BaseRAGModel
 from rankify.generator.prompt_generator import PromptGenerator
-from vllm import LLM
+from vllm import LLM, SamplingParams
 
 class VLLMModel(BaseRAGModel):
     """
@@ -62,7 +62,10 @@ class VLLMModel(BaseRAGModel):
         ```
         """
         # Call the vLLM API using the LLM client
-        response = self.llm.generate(prompt, kwargs["sampling_params"])
+        sampling_params = kwargs.get("sampling_params", SamplingParams(max_tokens=512, temperature=0.7, top_p=0.9))
+        if isinstance(sampling_params, dict):
+            sampling_params = SamplingParams(**sampling_params)
+        response = self.llm.generate(prompt, sampling_params)
         
         if response and response[0].outputs:
             # Extract the generated text from the response

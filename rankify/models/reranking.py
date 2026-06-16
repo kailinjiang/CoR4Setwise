@@ -51,7 +51,10 @@ class Reranking:
             ```
         """
         
-        if self.model not in HF_PRE_DEFIND_MODELS[self.method]:
+        if self.method not in HF_PRE_DEFIND_MODELS:
+            # Method not in predefined models dict, use model_name as-is
+            model_name = self.model
+        elif self.model not in HF_PRE_DEFIND_MODELS[self.method]:
             model_name= self.model
         else:
             model_name= HF_PRE_DEFIND_MODELS[self.method][self.model]
