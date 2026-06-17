@@ -29,6 +29,7 @@ Usage:
     results = model.rank(documents)
 """
 
+import os
 import copy
 import re
 from typing import List, Optional, Tuple, Dict, Any
@@ -193,7 +194,11 @@ class ReasonRankReranker(BaseRanking):
         **kwargs,
     ):
         self.method = method or "reasonrank"
-        self.model_name = model_name or "reasonrank-7b"
+        model_name = model_name or "liuwenhan/reasonrank-7B"
+
+        # Resolve model path: download from HuggingFace/ModelScope if not local
+        from rankify.utils.model_downloader import resolve_model_path
+        self.model_name = resolve_model_path(model_name)
 
         # Configuration
         self.prompt_mode = kwargs.get("prompt_mode", "reasoning")
@@ -355,6 +360,7 @@ class ReasonRankReranker(BaseRanking):
                 temperature=0.6,
                 top_p=0.95,
                 top_k=20,
+                min_p=0,
                 max_tokens=self.reasoning_max_tokens,
             )
         else:
@@ -426,8 +432,10 @@ class ReasonRankReranker(BaseRanking):
         Returns:
             Reranked candidate lists
         """
-        window_size = self.window_size
-        step = self.step_size
+        # 自动调整 window_size: 当候选数量少于 window_size 时缩小窗口
+        num_candidates = rank_end - rank_start
+        window_size = min(self.window_size, num_candidates)
+        step = min(self.step_size, window_size)  # step 不能大于 window_size
 
         # Initialize working copies
         working_candidates = [copy.deepcopy(cands) for cands in all_candidates]
@@ -506,10 +514,13 @@ class ReasonRankReranker(BaseRanking):
         rank_start = 0
         rank_end = min(min_candidates, 100)  # Cap at 100
 
+        effective_window = min(self.window_size, rank_end - rank_start)
+        effective_step = min(self.step_size, effective_window)
         print(
             f"[ReasonRank] Reranking {len(documents)} documents, "
             f"rank_range=[{rank_start}, {rank_end}], "
-            f"window_size={self.window_size}, step={self.step_size}"
+            f"window_size={effective_window} (cfg={self.window_size}), "
+            f"step={effective_step} (cfg={self.step_size})"
         )
 
         # Check if all candidate lists have the same length (required for batched)

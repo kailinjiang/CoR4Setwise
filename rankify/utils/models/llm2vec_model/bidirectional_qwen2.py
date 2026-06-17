@@ -8,10 +8,19 @@ from transformers.models.qwen2.modeling_qwen2 import (
     Qwen2DecoderLayer,
     Qwen2RMSNorm,
     Qwen2Attention,
-    Qwen2FlashAttention2,
-    Qwen2SdpaAttention,
     Qwen2MLP,
 )
+
+# In newer transformers (>=4.46), FlashAttention2 and Sdpa variants are merged into Qwen2Attention
+try:
+    from transformers.models.qwen2.modeling_qwen2 import Qwen2FlashAttention2
+except ImportError:
+    Qwen2FlashAttention2 = Qwen2Attention
+
+try:
+    from transformers.models.qwen2.modeling_qwen2 import Qwen2SdpaAttention
+except ImportError:
+    Qwen2SdpaAttention = Qwen2Attention
 from torch import nn
 from transformers.utils import logging
 from .attn_mask_utils import (
@@ -42,11 +51,19 @@ class ModifiedQwen2SdpaAttention(Qwen2SdpaAttention):
         self.is_causal = False
 
 
-QWEN2_ATTENTION_CLASSES = {
-    "eager": ModifiedQwen2Attention,
-    "flash_attention_2": ModifiedQwen2FlashAttention2,
-    "sdpa": ModifiedQwen2SdpaAttention,
-}
+# Fallback: if all attention classes are the same (new transformers), use ModifiedQwen2Attention for all
+if Qwen2FlashAttention2 is Qwen2Attention:
+    QWEN2_ATTENTION_CLASSES = {
+        "eager": ModifiedQwen2Attention,
+        "flash_attention_2": ModifiedQwen2Attention,
+        "sdpa": ModifiedQwen2Attention,
+    }
+else:
+    QWEN2_ATTENTION_CLASSES = {
+        "eager": ModifiedQwen2Attention,
+        "flash_attention_2": ModifiedQwen2FlashAttention2,
+        "sdpa": ModifiedQwen2SdpaAttention,
+    }
 
 
 class ModifiedQwen2DecoderLayer(Qwen2DecoderLayer):

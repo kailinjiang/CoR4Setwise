@@ -7,11 +7,20 @@ from transformers import GemmaModel, GemmaForCausalLM, GemmaPreTrainedModel, Gem
 from transformers.models.gemma.modeling_gemma import (
     GemmaDecoderLayer,
     GemmaAttention,
-    GemmaFlashAttention2,
-    GemmaSdpaAttention,
     GemmaMLP,
     GemmaRMSNorm,
 )
+
+# In newer transformers (>=4.46), FlashAttention2 and Sdpa variants are merged into GemmaAttention
+try:
+    from transformers.models.gemma.modeling_gemma import GemmaFlashAttention2
+except ImportError:
+    GemmaFlashAttention2 = GemmaAttention
+
+try:
+    from transformers.models.gemma.modeling_gemma import GemmaSdpaAttention
+except ImportError:
+    GemmaSdpaAttention = GemmaAttention
 
 from torch import nn
 from transformers.utils import logging
@@ -52,11 +61,19 @@ class ModifiedGemmaSdpaAttention(GemmaSdpaAttention):
         self.is_causal = False
 
 
-GEMMA_ATTENTION_CLASSES = {
-    "eager": ModifiedGemmaAttention,
-    "flash_attention_2": ModifiedGemmaFlashAttention2,
-    "sdpa": ModifiedGemmaSdpaAttention,
-}
+# Fallback: if all attention classes are the same (new transformers), use ModifiedGemmaAttention for all
+if GemmaFlashAttention2 is GemmaAttention:
+    GEMMA_ATTENTION_CLASSES = {
+        "eager": ModifiedGemmaAttention,
+        "flash_attention_2": ModifiedGemmaAttention,
+        "sdpa": ModifiedGemmaAttention,
+    }
+else:
+    GEMMA_ATTENTION_CLASSES = {
+        "eager": ModifiedGemmaAttention,
+        "flash_attention_2": ModifiedGemmaFlashAttention2,
+        "sdpa": ModifiedGemmaSdpaAttention,
+    }
 
 
 class ModifiedGemmaDecoderLayer(GemmaDecoderLayer):

@@ -10,10 +10,19 @@ from transformers.models.mistral.modeling_mistral import (
     MistralDecoderLayer,
     MistralRMSNorm,
     MistralAttention,
-    MistralFlashAttention2,
-    MistralSdpaAttention,
     MistralMLP,
 )
+
+# In newer transformers (>=4.46), FlashAttention2 and Sdpa variants are merged into MistralAttention
+try:
+    from transformers.models.mistral.modeling_mistral import MistralFlashAttention2
+except ImportError:
+    MistralFlashAttention2 = MistralAttention
+
+try:
+    from transformers.models.mistral.modeling_mistral import MistralSdpaAttention
+except ImportError:
+    MistralSdpaAttention = MistralAttention
 from torch import nn
 from transformers.utils import logging
 from transformers.cache_utils import Cache, StaticCache, SlidingWindowCache
@@ -44,11 +53,19 @@ class ModifiedMistralSdpaAttention(MistralSdpaAttention):
         self.is_causal = False
 
 
-MISTRAL_ATTENTION_CLASSES = {
-    "eager": ModifiedMistralAttention,
-    "flash_attention_2": ModifiedMistralFlashAttention2,
-    "sdpa": ModifiedMistralSdpaAttention,
-}
+# Fallback: if all attention classes are the same (new transformers), use ModifiedMistralAttention for all
+if MistralFlashAttention2 is MistralAttention:
+    MISTRAL_ATTENTION_CLASSES = {
+        "eager": ModifiedMistralAttention,
+        "flash_attention_2": ModifiedMistralAttention,
+        "sdpa": ModifiedMistralAttention,
+    }
+else:
+    MISTRAL_ATTENTION_CLASSES = {
+        "eager": ModifiedMistralAttention,
+        "flash_attention_2": ModifiedMistralFlashAttention2,
+        "sdpa": ModifiedMistralSdpaAttention,
+    }
 
 
 class ModifiedMistralDecoderLayer(MistralDecoderLayer):

@@ -4,12 +4,21 @@ from transformers import LlamaModel, LlamaForCausalLM, LlamaPreTrainedModel, Lla
 from transformers.models.llama.modeling_llama import (
     LlamaDecoderLayer,
     LlamaAttention,
-    LlamaFlashAttention2,
-    LlamaSdpaAttention,
     LlamaMLP,
     LlamaRMSNorm,
     LlamaRotaryEmbedding,
 )
+
+# In newer transformers (>=4.46), FlashAttention2 and Sdpa variants are merged into LlamaAttention
+try:
+    from transformers.models.llama.modeling_llama import LlamaFlashAttention2
+except ImportError:
+    LlamaFlashAttention2 = LlamaAttention
+
+try:
+    from transformers.models.llama.modeling_llama import LlamaSdpaAttention
+except ImportError:
+    LlamaSdpaAttention = LlamaAttention
 
 from torch import nn
 from transformers.utils import logging
@@ -41,11 +50,19 @@ class ModifiedLlamaSdpaAttention(LlamaSdpaAttention):
         self.is_causal = False
 
 
-LLAMA_ATTENTION_CLASSES = {
-    "eager": ModifiedLlamaAttention,
-    "flash_attention_2": ModifiedLlamaFlashAttention2,
-    "sdpa": ModifiedLlamaSdpaAttention,
-}
+# Fallback: if all attention classes are the same (new transformers), use ModifiedLlamaAttention for all
+if LlamaFlashAttention2 is LlamaAttention:
+    LLAMA_ATTENTION_CLASSES = {
+        "eager": ModifiedLlamaAttention,
+        "flash_attention_2": ModifiedLlamaAttention,
+        "sdpa": ModifiedLlamaAttention,
+    }
+else:
+    LLAMA_ATTENTION_CLASSES = {
+        "eager": ModifiedLlamaAttention,
+        "flash_attention_2": ModifiedLlamaFlashAttention2,
+        "sdpa": ModifiedLlamaSdpaAttention,
+    }
 
 
 class ModifiedLlamaDecoderLayer(LlamaDecoderLayer):

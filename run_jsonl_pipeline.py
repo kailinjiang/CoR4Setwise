@@ -4,10 +4,15 @@ Rankify JSONL 流水线脚本
 流程：
 1. 读取 JSONL 文件，每行包含：question, answer, docs（含 original_id 和 doc）
 2. 使用 docs 字段中的 doc 内容构建 Rankify Document 对象
-3. 使用指定的 reranker 对 docs 进行重排序，保存每个 doc 的 rank 排名
-4. 选取 top-k 个 doc 作为生成上下文
-5. 使用指定的 generator 生成答案
-6. 将新字段（ranked_docs, generated_answer）追加到原始数据并保存为 JSONL
+3. 使用指定的 reranker 对 docs 进行重排序/选择
+4. 根据方法类型保存结果：
+   - Set Selection 方法（rank4gen, setr）：输出 selected_docs（模型选中的文档子集，数量不固定）
+   - 传统 Ranking 方法：输出 ranked_docs（全排序），选取 top-k 作为生成上下文
+5. 评估（根据方法类型自动选择评估方式）：
+   - Set Selection：Precision / Recall / F1 / Hit Rate
+   - 传统 Ranking：NDCG / Top-K Accuracy
+6. 使用指定的 generator 生成答案
+7. 将新字段追加到原始数据并保存为 JSONL
 """
 
 import json
@@ -28,8 +33,8 @@ from rankify.metrics.metrics import Metrics  # 新增：导入评估模块
 # ============================================================
 os.environ["HF_HOME"] = "/cfs_cloud_code/jiangkailin/Rankify_model_data/huggingface"
 os.environ["HF_HUB_CACHE"] = "/cfs_cloud_code/jiangkailin/Rankify_model_data/huggingface/hub"
-# os.environ["HF_TOKEN"] = "your_hf_token_here"  # Set via environment variable
-
+# os.environ["HF_TOKEN"] = "your_hf_token_here"  # Set your HF token via environment variable before running
+os.environ["VLLM_USE_V1"] = "0"
 # ============================================================
 # 参数配置（直接写死，按需修改）
 # ============================================================
@@ -43,105 +48,20 @@ OUTPUT_DIR = "/cfs_cloud_code/jiangkailin/dataset/SetwiseEval/output_data"  # �
 OUTPUT_FILENAME = "output.jsonl"                                  # 输出文件名
 
 # 处理条数控制：填数字（如 5）表示只处理前5条；填 "all" 表示处理所有数据
-NUM_ENTRIES = "5"
+NUM_ENTRIES = "50"
 
-# Reranker 配置
-# 可选的重排序方法（RERANKER_METHOD）：
-#   "rankt5"                 - RankT5 排序模型
-#   "monot5"                 - MonoT5 逐点排序
-#   "duot5"                  - DuoT5 成对排序
-#   "flashrank"              - FlashRank 轻量排序
-#   "colbert"                - ColBERT 排序
-#   "monobert"               - MonoBERT 排序
-#   "sentence_transformer"   - Sentence Transformer 排序
-#   "transformer_ranker"     - Transformer Ranker
-#   "incontext"              - In-Context Reranking
-#   "llm_layerwise"          - LLM Layer-Wise Ranking
-#   "prp"                    - PRP 成对排序
-#   "rankllama"              - RankLLaMA 排序
-#   "random"                 - 随机排序（用于测试）
-# ---- Reranker 预设组合字典 ----
-# 每个 key 是一个简短名称，value 包含 method、model_name 以及可能的额外参数
-RERANKER_PRESETS = {
-    "bge-reranker-large": {
-        "method": "transformer_ranker",
-        "model_name": "bge-reranker-large",
-    },
-    "rankllama": {
-        "method": "rankllama",
-        "model_name": "rankllama-v1-7b-lora-passage",
-    },
-    "rankvicuna": {
-        "method": "vicuna_reranker",
-        "model_name": "rank_vicuna_7b_v1",
-        "extra_kwargs": {"vllm_batched": True, "gpu_memory_utilization": 0.4},
-    },
-    "rankzephyr": {
-        "method": "zephyr_reranker",
-        "model_name": "rank_zephyr_7b_v1_full",
-        "extra_kwargs": {"vllm_batched": True, "gpu_memory_utilization": 0.4},
-    },
-    "rankgpt": {
-        "method": "rankgpt",
-        "model_name": "llamav3.1-8b",
-    },
-    "monot5": {
-        "method": "monot5",
-        "model_name": "monot5-3b-msmarco-10k",
-    },
-    "rankt5": {
-        "method": "rankt5",
-        "model_name": "rankt5-base",
-    },
-    "rank4gen": {
-        "method": "rank4gen",
-        "model_name": "/cfs_cloud_code/jiangkailin/Rankify_model_data/modelscope/JohnnyFan/Rank4Gen-DPO-Qwen3-8B",
-        "extra_kwargs": {
-            "downstream_model": "Qwen2.5-7B-Instruct",
-            "lang": "en",
-            "mode": "index",
-            "top_k": 0,
-            "num_gpus": 4,
-            "gpu_memory_utilization": 0.9,
-            "vllm_batched": True,
-        },
-    },
-    "setr": {
-        "method": "setr",
-        "model_name": "/cfs_cloud_code/jiangkailin/Rankify_model_data/modelscope/JohnnyFan/SETR-Qwen3-8B",
-        "extra_kwargs": {
-            "prompt_mode": "selection_IRI",  # "selection_IRI", "selection_woIRI", "selection_only"
-            "top_k": 10,
-            "max_passages": 20,
-            "num_gpus": 4,
-            "gpu_memory_utilization": 0.9,
-            "vllm_batched": True,
-            "context_size": 20480,
-        },
-    },
-    "reasonrank": {
-        "method": "reasonrank",
-        "model_name": "/cfs_cloud_code/jiangkailin/Rankify_model_data/huggingface/hub/reasonrank-7b",  # 改为你的模型路径
-        "extra_kwargs": {
-            "prompt_mode": "reasoning",  # "reasoning", "standard", "qwen3"
-            "window_size": 20,
-            "step_size": 10,
-            "max_passage_length": 100,
-            "reasoning_max_tokens": 3172,
-            "context_size": 32768,
-            "num_gpus": 4,
-            "vllm_batched": True,
-            "gpu_memory_utilization": 0.9,
-        },
-    },
-}
+# Reranker 配置 —— 预设定义在 rankify/config/reranker_presets.py
+from rankify.config.reranker_presets import RERANKER_PRESETS
 
 
 
 # ============ 选择要使用的 reranker（改这一行即可切换） ============
-RERANKER_CHOICE = "setr"
-# 可选值: "bge-reranker-large", "rankllama", "rankvicuna", "rankzephyr",
-#         "rankgpt", "rankt5", "rank4gen", "monot5", "setr", "reasonrank"
+RERANKER_CHOICE = "rankr1-14b"
+# 可选值（详见 rankify/config/reranker_presets.py）:
+#   bge-reranker-large, rankllama, rankvicuna, rankzephyr, rankgpt, monot5, rankt5,
+#   rank4gen, setr, reasonrank-7b, reasonrank-32b,
+#   rankr1-7b, rankr1-14b, setwise-sft-7b, setwise-sft-14b,
+#   rank1-7b, rank1-32b, rankk-32b, rearank-7b
 
 # 从字典中取出对应配置
 _reranker_cfg = RERANKER_PRESETS[RERANKER_CHOICE]
@@ -170,6 +90,9 @@ GPU_MEMORY_UTILIZATION = 0.4        # vllm GPU显存利用率（0.0~1.0），默
 
 # 流水线配置
 TOP_K = 3                           # 重排序后选取前 K 个上下文用于生成
+
+# Set Selection 方法列表（这些方法输出不固定数量的"选集"而非全排序）
+SET_SELECTION_METHODS = {"rank4gen", "setr"}
 
 # 评估配置
 EVALUATE_METRICS = True             # 是否进行生成端评估
@@ -315,63 +238,72 @@ def main():
     print(f"  重排序完成！耗时: {rerank_elapsed:.1f}秒 ({rerank_elapsed/len(documents):.2f}秒/样本)")
 
     # ============================================================
-    # 第四步：保存排序结果 & 选取 top-k 上下文
+    # 第四步：保存排序结果 & 选取上下文用于生成
     # ============================================================
-    print(f"\n[第四步] 保存排序结果，选取 top-{TOP_K} 上下文用于生成...")
+    is_set_selection = RERANKER_METHOD in SET_SELECTION_METHODS
+    if is_set_selection:
+        print(f"\n[第四步] 保存选集(set selection)结果，选中文档直接用于生成...")
+    else:
+        print(f"\n[第四步] 保存排序结果，选取 top-{TOP_K} 上下文用于生成...")
+
     for entry, doc in zip(process_data, reranked_documents):
         # 获取重排序后的上下文（按 score 降序排列）
         ranked_ctxs = doc.reorder_contexts if doc.reorder_contexts else doc.contexts
 
-        # 保存每个 doc 的 rank 排序信息到 ranked_docs 字段
-        entry["ranked_docs"] = []
-        for rank_pos, ctx in enumerate(ranked_ctxs):
-            entry["ranked_docs"].append({
-                "rank": rank_pos + 1,           # 排名（从1开始）
-                "original_id": int(ctx.id) if ctx.id is not None else None,
-                "score": ctx.score,
-                "doc": ctx.text
-            })
-
-        # 用 top-k 替换 contexts，供生成器使用
-        doc.contexts = ranked_ctxs[:TOP_K]
+        if is_set_selection:
+            # Set Selection 方法：输出 selected_docs（模型选中的文档集合）
+            entry["selected_docs"] = []
+            for rank_pos, ctx in enumerate(ranked_ctxs):
+                entry["selected_docs"].append({
+                    "rank": rank_pos + 1,           # 选中顺序（模型认为的重要性排序）
+                    "original_id": int(ctx.id) if ctx.id is not None else None,
+                    "score": ctx.score,
+                    "doc": ctx.text
+                })
+            # Set selection 方法：用全部选中文档作为生成上下文（不截断）
+            doc.contexts = ranked_ctxs
+        else:
+            # 传统 Ranking 方法：输出 ranked_docs（全排序列表）
+            entry["ranked_docs"] = []
+            for rank_pos, ctx in enumerate(ranked_ctxs):
+                entry["ranked_docs"].append({
+                    "rank": rank_pos + 1,           # 排名（从1开始）
+                    "original_id": int(ctx.id) if ctx.id is not None else None,
+                    "score": ctx.score,
+                    "doc": ctx.text
+                })
+            # 传统 Ranking 方法：用 top-k 替换 contexts，供生成器使用
+            doc.contexts = ranked_ctxs[:TOP_K]
 
     # ============================================================
-    # 第五步：Ranker阶段评估（修复版）
+    # 第五步：Ranker阶段评估
     # ============================================================
     if EVALUATE_RANKER:
-        print(f"\n[第五步] 计算Ranker评估指标（简化版）...")
-        
-        # 准备评估用的Document对象
-        eval_documents = []
-        for entry, doc in zip(process_data, reranked_documents):
-            # 恢复完整的contexts用于评估
-            full_contexts = []
-            
+        print(f"\n[第五步] 计算Ranker评估指标...")
+
+        # --- 公共步骤：为所有文档判定 has_answer ---
+        # 准备每个样本的相关性标注
+        sample_relevance = []  # List[Dict]: 每个样本的 {doc_id: has_answer}
+        for entry in process_data:
             # 优先使用 supporting_facts 来判定文档相关性
-            # supporting_facts.title 包含了支撑事实对应的段落标题
             supporting_titles = set()
             if "supporting_facts" in entry and "title" in entry["supporting_facts"]:
                 supporting_titles = set(entry["supporting_facts"]["title"])
-            
-            # 获取 context.title 列表，用于将 original_id 映射到标题
+
             context_titles = []
             if "context" in entry and "title" in entry["context"]:
                 context_titles = entry["context"]["title"]
-            
+
+            relevance_map = {}  # original_id -> has_answer
             for doc_item in entry["docs"]:
-                doc_id = str(doc_item["original_id"])
+                original_idx = doc_item["original_id"]
                 doc_text = doc_item["doc"]
-                original_idx = doc_item["original_id"]  # 文档在原始列表中的索引
-                
                 has_answer = False
-                
+
                 # 方法1: 通过 supporting_facts 的 title 判定（最准确）
                 if supporting_titles and context_titles:
-                    # 用 original_id 作为索引获取该文档对应的标题
                     if original_idx < len(context_titles):
                         doc_title = context_titles[original_idx]
-                        # 使用子串匹配：supporting_facts title 可能是 context title 的子串或反之
-                        # 例如 supporting_facts 中是 "Ed Wood"，context 中是 "Ed Wood (film)"
                         doc_title_lower = doc_title.lower()
                         for sf_title in supporting_titles:
                             sf_title_lower = sf_title.lower()
@@ -380,14 +312,13 @@ def main():
                                doc_title_lower in sf_title_lower:
                                 has_answer = True
                                 break
-                
+
                 # 方法2: 如果没有 supporting_facts，回退到答案字符串匹配
                 if not supporting_titles:
                     correct_answer = entry.get("answer", "")
                     if correct_answer:
                         answer_lower = correct_answer.lower()
                         doc_lower = doc_text.lower()
-                        
                         if answer_lower in doc_lower:
                             has_answer = True
                         elif len(answer_lower) > 3:
@@ -396,252 +327,312 @@ def main():
                                 if len(word) > 3 and word in doc_lower:
                                     has_answer = True
                                     break
-                
-                full_contexts.append(Context(
-                    id=doc_id,
-                    title=context_titles[original_idx] if original_idx < len(context_titles) else "",
-                    text=doc_text,
-                    score=0.0,
-                    has_answer=has_answer
-                ))
-            
-            eval_doc = Document(
-                question=doc.question,
-                answers=Answer([entry.get("answer", "")]),
-                contexts=full_contexts
-            )
-            eval_documents.append(eval_doc)
 
-        # 初始化评估器
-        metrics = Metrics(eval_documents)
-        
-        # 1. 计算重排序前的Top-K指标
-        print("  计算重排序前Top-K指标...")
-        retrieval_before = metrics.calculate_retrieval_metrics(
-            ks=TOP_K_FOR_EVAL, 
-            use_reordered=False
-        )
-        
-        # 2. 计算重排序后的Top-K指标
-        print("  计算重排序后Top-K指标...")
-        retrieval_after = metrics.calculate_retrieval_metrics(
-            ks=TOP_K_FOR_EVAL, 
-            use_reordered=True
-        )
-        
-        # 3. 简化版NDCG计算（避免TREC依赖）
-        print("  计算简化版NDCG指标...")
-        ndcg_results = {}
-        
-        # 为每个样本计算NDCG
-        for k in NDCG_CUTS:
-            ndcg_scores_per_k = []
-            for doc in eval_documents:
-                # 获取重排序后的上下文
-                reranked_ctxs = doc.reorder_contexts if doc.reorder_contexts else doc.contexts
-                
-                # 计算理想排序（按has_answer降序）
-                ideal_ranking = sorted(doc.contexts, key=lambda x: x.has_answer, reverse=True)
-                
-                # 计算实际排序的DCG
-                actual_dcg = 0.0
-                for pos, ctx in enumerate(reranked_ctxs[:k]):
-                    relevance = 1.0 if ctx.has_answer else 0.0
-                    actual_dcg += relevance / math.log2(pos + 2)  # pos+2因为排名从0开始
-                
-                # 计算理想排序的DCG
-                ideal_dcg = 0.0
-                for pos, ctx in enumerate(ideal_ranking[:k]):
-                    relevance = 1.0 if ctx.has_answer else 0.0
-                    ideal_dcg += relevance / math.log2(pos + 2)
-                
-                # 计算NDCG
-                if ideal_dcg > 0:
-                    ndcg = actual_dcg / ideal_dcg
+                relevance_map[original_idx] = has_answer
+            sample_relevance.append(relevance_map)
+
+        # ========== 根据方法类型选择评估方式 ==========
+        if is_set_selection:
+            # =============================================
+            # Set Selection 评估：Precision / Recall / F1 / Hit Rate
+            # =============================================
+            print("  [Set Selection 模式] 计算 Precision / Recall / F1 / Hit Rate...")
+
+            all_precisions = []
+            all_recalls = []
+            all_f1s = []
+            all_hit_rates = []
+            all_num_selected = []
+
+            for i, (entry, doc) in enumerate(zip(process_data, reranked_documents)):
+                relevance_map = sample_relevance[i]
+                ranked_ctxs = doc.reorder_contexts if doc.reorder_contexts else doc.contexts
+
+                # 被选中的文档 ID 集合
+                selected_ids = set()
+                for ctx in ranked_ctxs:
+                    if ctx.id is not None:
+                        selected_ids.add(int(ctx.id))
+
+                # 全部相关文档 ID 集合
+                relevant_ids = set(doc_id for doc_id, rel in relevance_map.items() if rel)
+
+                # 计算 Precision / Recall / F1
+                if len(selected_ids) > 0:
+                    true_positives = len(selected_ids & relevant_ids)
+                    precision = true_positives / len(selected_ids)
                 else:
-                    ndcg = 0.0
-                
-                ndcg_scores_per_k.append(ndcg)
-            
-            # 平均NDCG
-            avg_ndcg = sum(ndcg_scores_per_k) / len(ndcg_scores_per_k) if ndcg_scores_per_k else 0.0
-            ndcg_results[f"ndcg@{k}"] = avg_ndcg
-        
-        # 4. 为每个样本计算ranker相关指标
-        print("  为每个样本计算ranker评估指标...")
-        
-        # 先为每个样本计算NDCG
-        sample_ndcg_scores = {}
-        for k in NDCG_CUTS:
-            sample_ndcg_scores[k] = []
-        
-        for doc_idx, doc in enumerate(eval_documents):
-            # 获取重排序后的上下文
-            reranked_ctxs = doc.reorder_contexts if doc.reorder_contexts else doc.contexts
-            
-            # 计算理想排序（按has_answer降序）
-            ideal_ranking = sorted(doc.contexts, key=lambda x: x.has_answer, reverse=True)
-            
-            # 为每个k值计算NDCG
-            for k in NDCG_CUTS:
-                # 计算实际排序的DCG
-                actual_dcg = 0.0
-                for pos, ctx in enumerate(reranked_ctxs[:k]):
-                    relevance = 1.0 if ctx.has_answer else 0.0
-                    actual_dcg += relevance / math.log2(pos + 2)  # pos+2因为排名从0开始
-                
-                # 计算理想排序的DCG
-                ideal_dcg = 0.0
-                for pos, ctx in enumerate(ideal_ranking[:k]):
-                    relevance = 1.0 if ctx.has_answer else 0.0
-                    ideal_dcg += relevance / math.log2(pos + 2)
-                
-                # 计算NDCG
-                if ideal_dcg > 0:
-                    ndcg = actual_dcg / ideal_dcg
+                    true_positives = 0
+                    precision = 0.0
+
+                if len(relevant_ids) > 0:
+                    recall = true_positives / len(relevant_ids)
                 else:
-                    ndcg = 0.0
-                
-                sample_ndcg_scores[k].append(ndcg)
-        
-        # 为每个样本计算top-k accuracy（重排序后）
-        sample_top_k_accuracy = {}
-        for k_val in TOP_K_FOR_EVAL:
-            sample_top_k_accuracy[k_val] = []
-        
-        for doc_idx, doc in enumerate(eval_documents):
-            reranked_ctxs = doc.reorder_contexts if doc.reorder_contexts else doc.contexts
-            for k_val in TOP_K_FOR_EVAL:
-                # 检查重排序后的top-k中是否包含正确答案
-                hit = any(ctx.has_answer for ctx in reranked_ctxs[:k_val])
-                sample_top_k_accuracy[k_val].append(1.0 if hit else 0.0)
-        
-        for i, (entry, doc) in enumerate(zip(process_data, reranked_documents)):
-            # 获取重排序前后的排名信息
-            original_ranking = {ctx.id: idx for idx, ctx in enumerate(doc.contexts)}
-            reranked_ctxs = doc.reorder_contexts if doc.reorder_contexts else doc.contexts
-            reranked_ranking = {ctx.id: idx for idx, ctx in enumerate(reranked_ctxs)}
-            
-            # 计算每个doc的排名变化
-            rank_changes = []
-            for doc_item in entry["docs"]:
-                doc_id = str(doc_item["original_id"])
-                original_rank = original_ranking.get(doc_id, len(original_ranking))
-                reranked_rank = reranked_ranking.get(doc_id, len(reranked_ranking))
-                rank_change = original_rank - reranked_rank  # 正数表示排名提升
-                
-                rank_changes.append({
-                    "original_id": doc_item["original_id"],
-                    "original_rank": original_rank + 1,  # 从1开始计数
-                    "reranked_rank": reranked_rank + 1,
-                    "rank_change": rank_change,
-                    "rank_improvement": rank_change > 0  # 是否排名提升
-                })
-            
-            # 计算样本级别的ranker指标
-            correct_answer = entry.get("answer", "")
-            has_answer_in_top_k = False
-            
-            # 检查重排序后的top-k中是否包含正确答案
-            for ctx in reranked_ctxs[:TOP_K]:
-                if ctx.has_answer:
-                    has_answer_in_top_k = True
-                    break
-            
-            # 计算排名提升的文档数
-            improved_docs = sum([1 for rc in rank_changes if rc["rank_improvement"]])
-            avg_improvement = sum([rc["rank_change"] for rc in rank_changes]) / len(rank_changes) if rank_changes else 0
-            
-            # 保存样本级别的NDCG指标
-            ndcg_metrics = {}
-            for k in NDCG_CUTS:
-                ndcg_value = sample_ndcg_scores[k][i] if i < len(sample_ndcg_scores[k]) else 0.0
-                ndcg_metrics[f"ndcg@{k}"] = ndcg_value
-            
-            # 保存样本级别的top-k accuracy（重排序后）
-            top_k_acc_after = {}
-            for k_val in TOP_K_FOR_EVAL:
-                top_k_acc_after[f"top_{k_val}"] = sample_top_k_accuracy[k_val][i] * 100
-            
-            # 保存到每个样本中
-            entry["ranker_evaluation"] = {
-                "has_answer_in_top_k": has_answer_in_top_k,
-                "top_k_used": TOP_K,
-                "top_k_accuracy_after": top_k_acc_after,
-                "ndcg_metrics": ndcg_metrics,
-                "rank_changes": rank_changes,
-                "reranking_effectiveness": {
-                    "top_k_hit": has_answer_in_top_k,
-                    "average_rank_improvement": avg_improvement,
-                    "documents_with_improved_rank": improved_docs,
-                    "total_documents": len(rank_changes)
+                    recall = 1.0  # 没有相关文档时，recall 定义为 1
+
+                if precision + recall > 0:
+                    f1 = 2 * precision * recall / (precision + recall)
+                else:
+                    f1 = 0.0
+
+                # Hit Rate: 选中文档中是否至少包含一个相关文档
+                hit = 1.0 if true_positives > 0 else 0.0
+
+                all_precisions.append(precision)
+                all_recalls.append(recall)
+                all_f1s.append(f1)
+                all_hit_rates.append(hit)
+                all_num_selected.append(len(selected_ids))
+
+                # 保存样本级别的评估指标
+                entry["ranker_evaluation"] = {
+                    "method_type": "set_selection",
+                    "num_selected": len(selected_ids),
+                    "num_relevant": len(relevant_ids),
+                    "num_total": len(entry["docs"]),
+                    "true_positives": true_positives,
+                    "precision": precision,
+                    "recall": recall,
+                    "f1": f1,
+                    "hit": hit == 1.0,
+                    "selected_ids": sorted(selected_ids),
+                    "relevant_ids": sorted(relevant_ids),
                 }
+
+            # 全局汇总
+            n = len(process_data)
+            set_selection_eval = {
+                "total_samples": n,
+                "method": RERANKER_METHOD,
+                "method_type": "set_selection",
+                "avg_precision": sum(all_precisions) / n,
+                "avg_recall": sum(all_recalls) / n,
+                "avg_f1": sum(all_f1s) / n,
+                "hit_rate": sum(all_hit_rates) / n,
+                "avg_num_selected": sum(all_num_selected) / n,
+                "min_num_selected": min(all_num_selected),
+                "max_num_selected": max(all_num_selected),
             }
 
-        # 保存ranker评估结果
-        ranker_evaluation = {
-            "total_samples": len(process_data),
-            "top_k_values": TOP_K_FOR_EVAL,
-            "ndcg_cuts": NDCG_CUTS,
-            "before_reranking": retrieval_before,
-            "after_reranking": retrieval_after,
-            "ndcg_metrics": ndcg_results,
-            "improvement": {}
-        }
-        
-        # 计算改进幅度
-        for k in TOP_K_FOR_EVAL:
-            key = f"top_{k}"
-            if key in retrieval_before and key in retrieval_after:
-                improvement = retrieval_after[key] - retrieval_before[key]
-                ranker_evaluation["improvement"][key] = improvement
-        
-        # 保存评估摘要到单独文件
-        ranker_eval_file = OUTPUT_FILE.replace(".jsonl", "_ranker_eval.json")
-        with open(ranker_eval_file, "w", encoding="utf-8") as f:
-            json.dump(ranker_evaluation, f, ensure_ascii=False, indent=2)
-        print(f"  Ranker评估摘要已保存到: {ranker_eval_file}")
-        
-        
-        # 显示评估结果
-        print("\n  === Ranker评估结果 ===")
-        print("  重排序前Top-K指标:")
-        for k in TOP_K_FOR_EVAL:
-            key = f"top_{k}"
-            print(f"    {key}: {retrieval_before.get(key, 0):.2f}%")
-        
-        print("  重排序后Top-K指标:")
-        for k in TOP_K_FOR_EVAL:
-            key = f"top_{k}"
-            print(f"    {key}: {retrieval_after.get(key, 0):.2f}%")
-        
-        if ndcg_results:
-            print("  NDCG@k指标:")
-            for metric, score in ndcg_results.items():
-                print(f"    {metric}: {score:.4f}")
+            # 保存评估摘要
+            ranker_eval_file = OUTPUT_FILE.replace(".jsonl", "_ranker_eval.json")
+            with open(ranker_eval_file, "w", encoding="utf-8") as f:
+                json.dump(set_selection_eval, f, ensure_ascii=False, indent=2)
+            print(f"  Set Selection 评估摘要已保存到: {ranker_eval_file}")
 
-        # 显示样本级别的ranker指标统计
-        total_with_answer_in_top_k = sum([1 for entry in process_data if entry.get("ranker_evaluation", {}).get("has_answer_in_top_k", False)])
-        print(f"\n  样本级别Ranker指标:")
-        print(f"    正确答案在Top-{TOP_K}中的样本数: {total_with_answer_in_top_k}/{len(process_data)} ({total_with_answer_in_top_k/len(process_data)*100:.1f}%)")
+            # 显示评估结果
+            print("\n  === Set Selection 评估结果 ===")
+            print(f"    Precision:       {set_selection_eval['avg_precision']:.4f}")
+            print(f"    Recall:          {set_selection_eval['avg_recall']:.4f}")
+            print(f"    F1:              {set_selection_eval['avg_f1']:.4f}")
+            print(f"    Hit Rate:        {set_selection_eval['hit_rate']:.4f}")
+            print(f"    Avg Selected:    {set_selection_eval['avg_num_selected']:.1f} docs")
+            print(f"    Selected Range:  [{set_selection_eval['min_num_selected']}, {set_selection_eval['max_num_selected']}]")
+
+        else:
+            # =============================================
+            # 传统 Ranking 评估：NDCG + Top-K Accuracy
+            # =============================================
+            print("  [Ranking 模式] 计算 NDCG / Top-K Accuracy...")
+
+            # 准备评估用的Document对象
+            eval_documents = []
+            for entry, doc in zip(process_data, reranked_documents):
+                full_contexts = []
+                relevance_map = sample_relevance[process_data.index(entry)]
+
+                for doc_item in entry["docs"]:
+                    doc_id = str(doc_item["original_id"])
+                    original_idx = doc_item["original_id"]
+                    context_titles = entry.get("context", {}).get("title", [])
+
+                    full_contexts.append(Context(
+                        id=doc_id,
+                        title=context_titles[original_idx] if original_idx < len(context_titles) else "",
+                        text=doc_item["doc"],
+                        score=0.0,
+                        has_answer=relevance_map.get(original_idx, False)
+                    ))
+
+                eval_doc = Document(
+                    question=doc.question,
+                    answers=Answer([entry.get("answer", "")]),
+                    contexts=full_contexts
+                )
+                eval_documents.append(eval_doc)
+
+            # 初始化评估器
+            metrics = Metrics(eval_documents)
+
+            # 1. 计算重排序前的Top-K指标
+            print("  计算重排序前Top-K指标...")
+            retrieval_before = metrics.calculate_retrieval_metrics(
+                ks=TOP_K_FOR_EVAL,
+                use_reordered=False
+            )
+
+            # 2. 计算重排序后的Top-K指标
+            print("  计算重排序后Top-K指标...")
+            retrieval_after = metrics.calculate_retrieval_metrics(
+                ks=TOP_K_FOR_EVAL,
+                use_reordered=True
+            )
+
+            # 3. 简化版NDCG计算
+            print("  计算简化版NDCG指标...")
+            ndcg_results = {}
+            for k in NDCG_CUTS:
+                ndcg_scores_per_k = []
+                for doc in eval_documents:
+                    reranked_ctxs = doc.reorder_contexts if doc.reorder_contexts else doc.contexts
+                    ideal_ranking = sorted(doc.contexts, key=lambda x: x.has_answer, reverse=True)
+
+                    actual_dcg = 0.0
+                    for pos, ctx in enumerate(reranked_ctxs[:k]):
+                        relevance = 1.0 if ctx.has_answer else 0.0
+                        actual_dcg += relevance / math.log2(pos + 2)
+
+                    ideal_dcg = 0.0
+                    for pos, ctx in enumerate(ideal_ranking[:k]):
+                        relevance = 1.0 if ctx.has_answer else 0.0
+                        ideal_dcg += relevance / math.log2(pos + 2)
+
+                    ndcg = actual_dcg / ideal_dcg if ideal_dcg > 0 else 0.0
+                    ndcg_scores_per_k.append(ndcg)
+
+                avg_ndcg = sum(ndcg_scores_per_k) / len(ndcg_scores_per_k) if ndcg_scores_per_k else 0.0
+                ndcg_results[f"ndcg@{k}"] = avg_ndcg
+
+            # 4. 为每个样本计算ranker相关指标
+            print("  为每个样本计算ranker评估指标...")
+            for i, (entry, doc) in enumerate(zip(process_data, reranked_documents)):
+                reranked_ctxs = doc.reorder_contexts if doc.reorder_contexts else doc.contexts
+
+                # 样本级 NDCG
+                ndcg_metrics = {}
+                ideal_ranking = sorted(eval_documents[i].contexts, key=lambda x: x.has_answer, reverse=True)
+                for k in NDCG_CUTS:
+                    actual_dcg = 0.0
+                    for pos, ctx in enumerate(reranked_ctxs[:k]):
+                        relevance = 1.0 if ctx.has_answer else 0.0
+                        actual_dcg += relevance / math.log2(pos + 2)
+                    ideal_dcg = 0.0
+                    for pos, ctx in enumerate(ideal_ranking[:k]):
+                        relevance = 1.0 if ctx.has_answer else 0.0
+                        ideal_dcg += relevance / math.log2(pos + 2)
+                    ndcg_metrics[f"ndcg@{k}"] = actual_dcg / ideal_dcg if ideal_dcg > 0 else 0.0
+
+                # 样本级 Top-K accuracy
+                top_k_acc_after = {}
+                for k_val in TOP_K_FOR_EVAL:
+                    hit = any(ctx.has_answer for ctx in reranked_ctxs[:k_val])
+                    top_k_acc_after[f"top_{k_val}"] = 100.0 if hit else 0.0
+
+                # 排名变化
+                original_ranking = {ctx.id: idx for idx, ctx in enumerate(eval_documents[i].contexts)}
+                reranked_ranking = {ctx.id: idx for idx, ctx in enumerate(reranked_ctxs)}
+                rank_changes = []
+                for doc_item in entry["docs"]:
+                    doc_id = str(doc_item["original_id"])
+                    original_rank = original_ranking.get(doc_id, len(original_ranking))
+                    reranked_rank = reranked_ranking.get(doc_id, len(reranked_ranking))
+                    rank_change = original_rank - reranked_rank
+                    rank_changes.append({
+                        "original_id": doc_item["original_id"],
+                        "original_rank": original_rank + 1,
+                        "reranked_rank": reranked_rank + 1,
+                        "rank_change": rank_change,
+                        "rank_improvement": rank_change > 0
+                    })
+
+                has_answer_in_top_k = any(ctx.has_answer for ctx in reranked_ctxs[:TOP_K])
+                improved_docs = sum(1 for rc in rank_changes if rc["rank_improvement"])
+                avg_improvement = sum(rc["rank_change"] for rc in rank_changes) / len(rank_changes) if rank_changes else 0
+
+                entry["ranker_evaluation"] = {
+                    "method_type": "ranking",
+                    "has_answer_in_top_k": has_answer_in_top_k,
+                    "top_k_used": TOP_K,
+                    "top_k_accuracy_after": top_k_acc_after,
+                    "ndcg_metrics": ndcg_metrics,
+                    "rank_changes": rank_changes,
+                    "reranking_effectiveness": {
+                        "top_k_hit": has_answer_in_top_k,
+                        "average_rank_improvement": avg_improvement,
+                        "documents_with_improved_rank": improved_docs,
+                        "total_documents": len(rank_changes)
+                    }
+                }
+
+            # 保存ranker评估结果
+            ranker_evaluation = {
+                "total_samples": len(process_data),
+                "method": RERANKER_METHOD,
+                "method_type": "ranking",
+                "top_k_values": TOP_K_FOR_EVAL,
+                "ndcg_cuts": NDCG_CUTS,
+                "before_reranking": retrieval_before,
+                "after_reranking": retrieval_after,
+                "ndcg_metrics": ndcg_results,
+                "improvement": {}
+            }
+            for k in TOP_K_FOR_EVAL:
+                key = f"top_{k}"
+                if key in retrieval_before and key in retrieval_after:
+                    ranker_evaluation["improvement"][key] = retrieval_after[key] - retrieval_before[key]
+
+            ranker_eval_file = OUTPUT_FILE.replace(".jsonl", "_ranker_eval.json")
+            with open(ranker_eval_file, "w", encoding="utf-8") as f:
+                json.dump(ranker_evaluation, f, ensure_ascii=False, indent=2)
+            print(f"  Ranker评估摘要已保存到: {ranker_eval_file}")
+
+            # 显示评估结果
+            print("\n  === Ranker评估结果 ===")
+            print("  重排序前Top-K指标:")
+            for k in TOP_K_FOR_EVAL:
+                key = f"top_{k}"
+                print(f"    {key}: {retrieval_before.get(key, 0):.2f}%")
+            print("  重排序后Top-K指标:")
+            for k in TOP_K_FOR_EVAL:
+                key = f"top_{k}"
+                print(f"    {key}: {retrieval_after.get(key, 0):.2f}%")
+            if ndcg_results:
+                print("  NDCG@k指标:")
+                for metric, score in ndcg_results.items():
+                    print(f"    {metric}: {score:.4f}")
+
+            total_with_answer_in_top_k = sum(1 for entry in process_data if entry.get("ranker_evaluation", {}).get("has_answer_in_top_k", False))
+            print(f"\n  样本级别Ranker指标:")
+            print(f"    正确答案在Top-{TOP_K}中的样本数: {total_with_answer_in_top_k}/{len(process_data)} ({total_with_answer_in_top_k/len(process_data)*100:.1f}%)")
 
     # ============================================================
     # 释放 Ranker 显存（vLLM 引擎不会自动释放预分配的显存）
     # ============================================================
     import gc
     print("\n  释放 Ranker 显存...")
-    # 尝试显式关闭 vLLM 引擎（引用链: reranker.ranker._reranker._llm）
+    # 尝试显式关闭 vLLM 引擎
+    # 不同 reranker 的引用链不同：
+    #   - rank4gen/setr/rankvicuna/rankzephyr: reranker.ranker._reranker._llm
+    #   - reasonrank: reranker.ranker._llm
     try:
-        _llm_obj = getattr(reranker, 'ranker', None)
-        if _llm_obj is not None:
-            _inner = getattr(_llm_obj, '_reranker', None)
-            if _inner is not None:
-                _vllm = getattr(_inner, '_llm', None)
-                if _vllm is not None and hasattr(_vllm, 'llm_engine'):
-                    _vllm.llm_engine.model_executor.shutdown()
-                    del _vllm
-                del _inner
-            del _llm_obj
+        _ranker_obj = getattr(reranker, 'ranker', None)
+        if _ranker_obj is not None:
+            _vllm = None
+            # 路径1: reranker.ranker._llm (reasonrank 等直接持有 vLLM)
+            _vllm = getattr(_ranker_obj, '_llm', None)
+            if _vllm is not None and hasattr(_vllm, 'llm_engine'):
+                _vllm.llm_engine.model_executor.shutdown()
+                del _vllm
+            else:
+                # 路径2: reranker.ranker._reranker._llm (rank4gen/setr 等)
+                _inner = getattr(_ranker_obj, '_reranker', None)
+                if _inner is not None:
+                    _vllm = getattr(_inner, '_llm', None)
+                    if _vllm is not None and hasattr(_vllm, 'llm_engine'):
+                        _vllm.llm_engine.model_executor.shutdown()
+                        del _vllm
+                    del _inner
+            del _ranker_obj
     except Exception as e:
         print(f"  (清理 vLLM 引擎时出现非致命错误: {e})")
     del reranker
@@ -691,11 +682,16 @@ def main():
         # 准备评估用的Document对象（需要包含标准答案）
         eval_documents = []
         for entry, doc in zip(process_data, reranked_documents):
-            # 创建包含标准答案的Document对象
+            # Set Selection 方法：用全部选中文档（数量不固定）
+            # 传统 Ranking 方法：用 top-k 截断
+            if is_set_selection:
+                eval_contexts = doc.contexts  # 已在第四步设为全部选中文档
+            else:
+                eval_contexts = doc.contexts[:TOP_K]
             eval_doc = Document(
                 question=doc.question,
                 answers=Answer([entry.get("answer", "")]),  # 使用原始数据中的answer作为标准答案
-                contexts=doc.contexts[:TOP_K]  # 使用top-k上下文
+                contexts=eval_contexts
             )
             eval_documents.append(eval_doc)
 
@@ -777,18 +773,26 @@ def main():
     # 如果有ranker评估结果，显示评估摘要
     if EVALUATE_RANKER:
         print("\n=== Ranker评估摘要 ===")
-        print("重排序前后对比:")
-        for k in TOP_K_FOR_EVAL:
-            key = f"top_{k}"
-            before = retrieval_before.get(key, 0)
-            after = retrieval_after.get(key, 0)
-            improvement = after - before
-            print(f"  {key}: {before:.2f}% → {after:.2f}% (Δ{improvement:+.2f}%)")
-        
-        if ndcg_results:
-            print("NDCG@k指标:")
-            for metric, score in ndcg_results.items():
-                print(f"  {metric}: {score:.4f}")
+        if is_set_selection:
+            print(f"  方法类型:     Set Selection ({RERANKER_METHOD})")
+            print(f"  Precision:    {set_selection_eval['avg_precision']:.4f}")
+            print(f"  Recall:       {set_selection_eval['avg_recall']:.4f}")
+            print(f"  F1:           {set_selection_eval['avg_f1']:.4f}")
+            print(f"  Hit Rate:     {set_selection_eval['hit_rate']:.4f}")
+            print(f"  Avg Selected: {set_selection_eval['avg_num_selected']:.1f} docs")
+        else:
+            print("重排序前后对比:")
+            for k in TOP_K_FOR_EVAL:
+                key = f"top_{k}"
+                before = retrieval_before.get(key, 0)
+                after = retrieval_after.get(key, 0)
+                improvement = after - before
+                print(f"  {key}: {before:.2f}% → {after:.2f}% (Δ{improvement:+.2f}%)")
+            
+            if ndcg_results:
+                print("NDCG@k指标:")
+                for metric, score in ndcg_results.items():
+                    print(f"  {metric}: {score:.4f}")
     
     # 如果有评估结果，显示评估摘要
     if EVALUATE_METRICS:
@@ -805,7 +809,11 @@ def main():
         if EVALUATE_METRICS and SAVE_INDIVIDUAL_SCORES:
             scores = entry.get("evaluation_scores", {})
             print(f"  评估分数:   EM={scores.get('exact_match', 0):.1f}%, F1={scores.get('f1_score', 0):.1f}%, Contains={scores.get('contains_match', 0):.1f}%")
-        print(f"  排序前3:    {[(d['rank'], d['original_id'], round(d['score'], 4)) for d in entry['ranked_docs'][:3]]}")
+        if is_set_selection:
+            selected = entry.get("selected_docs", [])
+            print(f"  选中文档({len(selected)}篇): {[(d['rank'], d['original_id'], round(d['score'], 4)) for d in selected]}")
+        else:
+            print(f"  排序前3:    {[(d['rank'], d['original_id'], round(d['score'], 4)) for d in entry['ranked_docs'][:3]]}")
 
 
 if __name__ == "__main__":

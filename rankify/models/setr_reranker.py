@@ -187,7 +187,12 @@ class SetRReranker(BaseRanking):
         **kwargs,
     ):
         self.method = method or "setr"
-        self.model_name = model_name or "SETR-Qwen3-8B"
+        model_name = model_name or "JohnnyFan/SETR-Qwen3-8B"
+
+        # Resolve model path: download from ModelScope if not a local directory
+        from rankify.utils.model_downloader import resolve_model_path
+        cache_dir = kwargs.get("cache_dir", None)
+        self.model_name = resolve_model_path(model_name, cache_dir=cache_dir)
 
         # Configuration
         self.prompt_mode = kwargs.get("prompt_mode", "selection_IRI")

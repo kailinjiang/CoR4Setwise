@@ -300,6 +300,23 @@ HF_PRE_DEFIND_MODELS ={
         'reasonrank-8b': 'meta-llama/Llama-3.1-8B-Instruct',
         'reasonrank-32b': 'Qwen/Qwen2.5-32B-Instruct',
         'reasonrank-qwen3-8b': 'Qwen/Qwen3-8B',
+        'reasonrank-32B': 'liuwenhan/reasonrank-32B',
+    },
+    'rankr1': {
+        'rankr1-7b': 'ielabgroup/Rank-R1-7B-v0.1',
+        'rankr1-14b': 'ielabgroup/Rank-R1-14B-v0.1',
+        'setwise-sft-7b': 'ielabgroup/Setwise-SFT-7B-v0.1',
+        'setwise-sft-14b': 'ielabgroup/Setwise-SFT-14B-v0.1',
+    },
+    'rank1': {
+        'rank1-7b': 'jhu-clsp/rank1-7b',
+        'rank1-32b': 'jhu-clsp/rank1-32b',
+    },
+    'rankk': {
+        'rankk-32b': 'hltcoe/Rank-K-32B',
+    },
+    'rearank': {
+        'rearank-7b': 'le723z/Rearank-7B',
     },
 }
 

@@ -381,7 +381,12 @@ class Rank4GenReranker(BaseRanking):
         **kwargs,
     ):
         self.method = method or "rank4gen"
-        self.model_name = model_name or "Rank4Gen-DPO-Qwen3-8B"
+        model_name = model_name or "JohnnyFan/Rank4Gen-DPO-Qwen3-8B"
+
+        # Resolve model path: download from ModelScope if not a local directory
+        from rankify.utils.model_downloader import resolve_model_path
+        cache_dir = kwargs.get("cache_dir", None)
+        self.model_name = resolve_model_path(model_name, cache_dir=cache_dir)
 
         # Configuration from kwargs
         self.tokenizer_path = kwargs.get("tokenizer_path", self.model_name)

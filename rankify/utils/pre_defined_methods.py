@@ -44,6 +44,10 @@ from rankify.models.rankmistral_reranker import RankMistralReranker
 from rankify.models.rank4gen_reranker import Rank4GenReranker
 from rankify.models.setr_reranker import SetRReranker
 from rankify.models.reasonrank_reranker import ReasonRankReranker
+from rankify.models.rankr1_reranker import RankR1Reranker
+from rankify.models.rank1_reranker import Rank1Reranker
+from rankify.models.rankk_reranker import RankKReranker
+from rankify.models.rearank_reranker import RearankReranker
 
 
 # Conditionally import FirstModelReranker only if vLLM is available
@@ -92,6 +96,10 @@ METHOD_MAP ={
     'rank4gen': Rank4GenReranker,
     'setr': SetRReranker,
     'reasonrank': ReasonRankReranker,
+    'rankr1': RankR1Reranker,
+    'rank1': Rank1Reranker,
+    'rankk': RankKReranker,
+    'rearank': RearankReranker,
 }
 
 
