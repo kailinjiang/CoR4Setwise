@@ -192,8 +192,12 @@ class Rank1Reranker(BaseRanking):
         incomplete_texts = []
         incomplete_indices = []
 
+        # Collect raw LLM outputs
+        self._current_raw_outputs = []
+
         for i, output in enumerate(outputs):
             text = output.outputs[0].text
+            self._current_raw_outputs.append(text)
             try:
                 final_logits = output.outputs[0].logprobs[-1]
             except (IndexError, TypeError):
@@ -246,8 +250,11 @@ class Rank1Reranker(BaseRanking):
                 passage = self._truncate(ctx.text, self.max_passage_length)
                 prompts.append(self._build_prompt(query, passage))
 
-            # Get scores
+            # Get scores (also collect raw outputs)
             scores = self._process_batch(prompts)
+
+            # Save raw LLM outputs collected during _process_batch
+            doc.ranker_raw_outputs = getattr(self, '_current_raw_outputs', [])
 
             # Handle rethink if configured
             rethink_count = self.force_rethink

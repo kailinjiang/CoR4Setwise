@@ -284,6 +284,8 @@ class RankR1Reranker(BaseRanking):
         results = []
         for output in outputs:
             completion = output.outputs[0].text
+            # Collect raw LLM outputs for this comparison
+            self._current_raw_outputs.append(completion)
             match = re.search(self.pattern, completion.lower(), re.DOTALL)
             if match:
                 results.append(match.group(1).strip())
@@ -375,6 +377,9 @@ class RankR1Reranker(BaseRanking):
             if not contexts:
                 continue
 
+            # Initialize raw output collector for this document
+            self._current_raw_outputs = []
+
             query = doc.question
 
             # Convert contexts to sortable list
@@ -408,5 +413,7 @@ class RankR1Reranker(BaseRanking):
                 ctx.score = float(len(reorder_contexts) - i)
 
             doc.reorder_contexts = reorder_contexts
+            # Save collected raw LLM outputs
+            doc.ranker_raw_outputs = self._current_raw_outputs
 
         return documents

@@ -30,30 +30,34 @@ class PromptTemplate(Enum):
 
 DEFAULT_PROMPTS = {
     PromptTemplate.BASIC_RAG: (
-        "You are a helpful assistant. Give a single, concise answer to the question using the provided contexts.\n"
-        "If the provided contexts are not sufficient, you may also use your own knowledge"
+        "Answer the question based on the given contexts. "
+        "Output ONLY the exact answer — a single word, name, number, or short phrase (no more than 5 words). "
+        "Do NOT add any explanation, reasoning, parenthetical notes, or extra punctuation. "
+        "Do NOT start with \"Based on\" or \"According to\". "
+        "If the answer is yes/no, output only \"yes\" or \"no\".\n\n"
+        "Contexts:\n{contexts}\n\n"
         "Question: {question}\n"
-        "Contexts:\n{contexts}\n"
         "Answer:"
     ),
     PromptTemplate.CHAIN_OF_THOUGHT_RAG: (
-        "You are a helpful assistant. Think step by step and then answer concisely with only the answer as a fact.\n"
-        "Use the provided contexts if possible; if they are insuffiecient, you may use your own knowledge."
+        "Answer the question based on the given contexts. "
+        "Think step by step, then provide ONLY the final answer as a single word, name, number, or short phrase.\n\n"
+        "Contexts:\n{contexts}\n\n"
         "Question: {question}\n"
-        "Contexts:\n{contexts}\n"
-        "Let's think step by step.\n"
+        "Let's think step by step, then give the final answer.\n"
         "Answer:"
     ),
     PromptTemplate.SELF_CONSISTENCY_RAG: (
-        "You are a helpful assistant. Think step by step and then answer concisely with only the answer as a fact.\n"
-        "Use the provided contexts if possible; if they are insuffiecient, you may use your own knowledge."
+        "Answer the question based on the given contexts. "
+        "Think step by step, then provide ONLY the final answer as a single word, name, number, or short phrase.\n\n"
+        "Contexts:\n{contexts}\n\n"
         "Question: {question}\n"
-        "Contexts:\n{contexts}\n"
-        "Let's think step by step.\n"
+        "Let's think step by step, then give the final answer.\n"
         "Answer:"
     ),
     PromptTemplate.ZERO_SHOT: (
-        "Answer the following question concisely.\n"
+        "Answer the following question with ONLY the answer itself — a single word, name, number, or short phrase. "
+        "Do NOT explain.\n\n"
         "Question: {question}\n"
         "Answer:"
     ),
@@ -66,23 +70,26 @@ DEFAULT_PROMPTS = {
         "Repeat Thought → Action → Observation as many times as needed.\n"
         "If you are confident you know the answer from your own knowledge, you may proceed directly to the Final Answer without searching.\n"
         "When you have enough information, provide:\n"
-        "Final Answer: [your final solution to the user’s query]\n\n"
+        "Final Answer: [your final solution to the user's query]\n\n"
         "Guidelines:\n"
         "- Be concise in each Thought, just explain what is necessary for your next step.\n"
         "- Only use the defined Actions available to you (Search[query]).\n"
         "- If no action is required or you are sure of the answer, proceed to the Final Answer.\n"
         "- Do not hallucinate Observations; they are always provided externally.\n"
         "- End with \"Final Answer:\" when the task is solved.\n\n"
-        "- The final Answer should be as precise and concise as possible.\n"
+        "- The final Answer should be as precise and concise as possible — a single word, name, number, or short phrase.\n"
         "Question: {question}\n"
         "Contexts:\n{contexts}\n"
         "Thought:"
     ),
     PromptTemplate.IN_CONTEXT_RALM: (
-        "You are a helpful assistant. Give a single, concise answer to the question using the provided contexts.\n"
-        "If the provided contexts are not sufficient, you may also use your own knowledge"
+        "Answer the question based on the given contexts. "
+        "Output ONLY the exact answer — a single word, name, number, or short phrase (no more than 5 words). "
+        "Do NOT add any explanation, reasoning, parenthetical notes, or extra punctuation. "
+        "Do NOT start with \"Based on\" or \"According to\". "
+        "If the answer is yes/no, output only \"yes\" or \"no\".\n\n"
+        "Contexts:\n{contexts}\n\n"
         "Question: {question}\n"
-        "Contexts:\n{contexts}\n"
         "Answer:"
     )
 }

@@ -556,6 +556,8 @@ class Rank4GenReranker(BaseRanking):
 
             try:
                 raw_output = self._generate_single(messages)
+                # Save raw LLM output to document
+                document.ranker_raw_outputs = [raw_output]
                 ranked_ids = _parse_ranker_output(raw_output)
 
                 # Apply top_k if specified
@@ -638,6 +640,8 @@ class Rank4GenReranker(BaseRanking):
 
             try:
                 raw_output = raw_outputs[batch_idx]
+                # Save raw LLM output to document
+                document.ranker_raw_outputs = [raw_output]
                 ranked_ids = _parse_ranker_output(raw_output)
 
                 if self.top_k > 0:

@@ -338,6 +338,8 @@ class SetRReranker(BaseRanking):
 
             try:
                 raw_output = self._generate_single(messages)
+                # Save raw LLM output to document
+                document.ranker_raw_outputs = [raw_output]
 
                 # Parse selection result (0-based indices)
                 selected_indices = _parse_setr_output(raw_output, max_id=num_passages)
@@ -412,6 +414,8 @@ class SetRReranker(BaseRanking):
 
             try:
                 raw_output = raw_outputs[batch_idx]
+                # Save raw LLM output to document
+                document.ranker_raw_outputs = [raw_output]
                 selected_indices = _parse_setr_output(raw_output, max_id=num_passages)
 
                 if self.top_k > 0:

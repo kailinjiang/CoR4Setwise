@@ -280,6 +280,8 @@ class RearankReranker(BaseRanking):
             # Apply permutations
             for (q_idx, start_pos, end_pos), output in zip(batch_metadata, outputs):
                 response = output.outputs[0].text
+                # Collect raw LLM output
+                self._raw_outputs_per_query[q_idx].append(response)
                 num_docs = end_pos - start_pos
                 permutation = self._parse_permutation(response, num_docs)
                 self._apply_permutation(all_candidates[q_idx], start_pos, end_pos, permutation)
@@ -315,19 +317,24 @@ class RearankReranker(BaseRanking):
                 candidates.append({'text': text, 'ctx': ctx})
             all_candidates.append(candidates)
 
+        # Initialize raw output collectors
+        self._raw_outputs_per_query = {i: [] for i in range(len(queries))}
+
         # Batch reranking
         all_candidates = self._sliding_windows_batched(queries, all_candidates)
 
         # Write results back
-        for doc, candidates in zip(documents, all_candidates):
+        for i, (doc, candidates) in enumerate(zip(documents, all_candidates)):
             if not candidates:
                 continue
 
             reorder_contexts = []
-            for i, c in enumerate(candidates):
-                c['ctx'].score = float(len(candidates) - i)
+            for j, c in enumerate(candidates):
+                c['ctx'].score = float(len(candidates) - j)
                 reorder_contexts.append(c['ctx'])
 
             doc.reorder_contexts = reorder_contexts
+            # Save collected raw LLM outputs
+            doc.ranker_raw_outputs = self._raw_outputs_per_query.get(i, [])
 
         return documents

@@ -135,6 +135,9 @@ class RankGPT(BaseRanking):
             #print(f"\n📄 Document {doc_idx+1}/{len(documents)} - {len(document.contexts)} contexts")
             doc_start = time.time()
             
+            # Initialize raw output collector for this document
+            self._current_raw_outputs = []
+            
             reorder_contexts = self.sliding_windows(
                 document, 
                 rank_start=0, 
@@ -143,6 +146,8 @@ class RankGPT(BaseRanking):
                 step=self.step
             )
             document.reorder_contexts = reorder_contexts
+            # Save collected raw LLM outputs
+            document.ranker_raw_outputs = self._current_raw_outputs
             
             doc_time = time.time() - doc_start
             #print(f"   ⏱️  Document {doc_idx+1} completed in {doc_time:.2f}s")
@@ -168,6 +173,10 @@ class RankGPT(BaseRanking):
         item.reorder_contexts = item.contexts
         item = copy.copy(item)
         item.reorder_contexts = item.contexts.copy()
+        
+        # Clamp window_size to actual document count to avoid skipping the loop
+        if window_size > (rank_end - rank_start):
+            window_size = rank_end - rank_start
         
         # Calculate total windows
         total_windows = 0
@@ -232,6 +241,10 @@ class RankGPT(BaseRanking):
         llm_start = time.time()
         permutation = self.run_llm_logged(messages, window_info)
         llm_time = time.time() - llm_start
+        
+        # Collect raw LLM output
+        if hasattr(self, '_current_raw_outputs'):
+            self._current_raw_outputs.append(permutation)
         
         # Process result phase  
         proc_start = time.time()

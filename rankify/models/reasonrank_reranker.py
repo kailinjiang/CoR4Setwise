@@ -440,6 +440,12 @@ class ReasonRankReranker(BaseRanking):
         # Initialize working copies
         working_candidates = [copy.deepcopy(cands) for cands in all_candidates]
 
+        # Initialize raw output collectors per query
+        if not hasattr(self, '_raw_outputs_per_query'):
+            self._raw_outputs_per_query = {}
+        for i in range(len(queries)):
+            self._raw_outputs_per_query[i] = []
+
         # Sliding window loop
         windows_end = rank_end
         windows_start = rank_end - window_size
@@ -465,6 +471,8 @@ class ReasonRankReranker(BaseRanking):
             # Process outputs and apply permutations
             for i, output in enumerate(outputs):
                 raw_output = output.outputs[0].text
+                # Collect raw LLM output
+                self._raw_outputs_per_query[i].append(raw_output)
                 cleaned = self._parse_output(raw_output)
                 perm_indices = _parse_permutation(cleaned, actual_window_size)
                 working_candidates[i] = self._apply_permutation(
@@ -496,6 +504,8 @@ class ReasonRankReranker(BaseRanking):
         # Prepare data structures
         queries = []
         all_candidates = []
+        # Initialize raw output collectors
+        doc_raw_outputs = {i: [] for i in range(len(documents))}
 
         for doc in documents:
             queries.append(doc.question.question)
@@ -541,7 +551,7 @@ class ReasonRankReranker(BaseRanking):
                 reranked_candidates.append(result[0])
 
         # Map results back to documents
-        for doc, reranked_cands in zip(documents, reranked_candidates):
+        for i, (doc, reranked_cands) in enumerate(zip(documents, reranked_candidates)):
             contexts = copy.deepcopy(doc.contexts)
             docid_to_context = {str(ctx.id): ctx for ctx in contexts}
 
@@ -553,6 +563,8 @@ class ReasonRankReranker(BaseRanking):
                     reorder_contexts.append(ctx)
 
             doc.reorder_contexts = reorder_contexts
+            # Save collected raw LLM outputs
+            doc.ranker_raw_outputs = getattr(self, '_raw_outputs_per_query', {}).get(i, [])
 
         print(f"[ReasonRank] Reranking complete.")
         return documents

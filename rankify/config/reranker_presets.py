@@ -42,18 +42,18 @@ RERANKER_PRESETS = {
     # ==================== Rank-R1 (Setwise HeapSort + <think>/<answer>, LoRA on Qwen2.5) ====================
     "rankr1-7b": {
         "method": "rankr1", "model_name": "ielabgroup/Rank-R1-7B-v0.1",
-        "extra_kwargs": {"num_child": 19, "k": 10, "sort_method": "heapsort", "num_permutation": 1, "max_tokens": 8000, "max_passage_length": 128, "num_gpus": 1, "gpu_memory_utilization": 0.4, "context_size": 32768},
+        "extra_kwargs": {"num_child": 9, "k": 10, "sort_method": "heapsort", "num_permutation": 1, "max_tokens": 8000, "max_passage_length": 128, "num_gpus": 1, "gpu_memory_utilization": 0.4, "context_size": 32768},
     },
     "rankr1-14b": {
         "method": "rankr1", "model_name": "ielabgroup/Rank-R1-14B-v0.1",
-        "extra_kwargs": {"num_child": 19, "k": 10, "sort_method": "heapsort", "num_permutation": 1, "max_tokens": 8000, "max_passage_length": 128, "num_gpus": 2, "gpu_memory_utilization": 0.4, "context_size": 32768},
+        "extra_kwargs": {"num_child": 9, "k": 10, "sort_method": "heapsort", "num_permutation": 1, "max_tokens": 8000, "max_passage_length": 128, "num_gpus": 1, "gpu_memory_utilization": 0.7, "context_size": 32768},
     },
 
     # ==================== Setwise-SFT (Setwise HeapSort, no reasoning, LoRA on Qwen2.5) ====================
     "setwise-sft-7b": {
         "method": "rankr1", "model_name": "ielabgroup/Setwise-SFT-7B-v0.1",
         "extra_kwargs": {
-            "num_child": 19, "k": 10, "sort_method": "heapsort", "num_permutation": 1,
+            "num_child": 9, "k": 10, "sort_method": "heapsort", "num_permutation": 1,
             "max_tokens": 512, "max_passage_length": 128,
             "num_gpus": 1, "gpu_memory_utilization": 0.4, "context_size": 32768,
         },
@@ -61,7 +61,7 @@ RERANKER_PRESETS = {
     "setwise-sft-14b": {
         "method": "rankr1", "model_name": "ielabgroup/Setwise-SFT-14B-v0.1",
         "extra_kwargs": {
-            "num_child": 19, "k": 10, "sort_method": "heapsort", "num_permutation": 1,
+            "num_child": 9, "k": 10, "sort_method": "heapsort", "num_permutation": 1,
             "max_tokens": 512, "max_passage_length": 128,
             "num_gpus": 2, "gpu_memory_utilization": 0.4, "context_size": 32768,
         },

@@ -375,7 +375,17 @@ class RankListwiseOSLLM(ListwiseRankLLM):
                 input_context += self._add_post_prompt(query, num, use_alpha=use_alpha)
                 messages.append({"role": "user", "content": input_context})
 
-                prompt = self._tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+                # Check if tokenizer has chat_template; fallback to conversation template if not
+                if getattr(self._tokenizer, 'chat_template', None):
+                    prompt = self._tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+                else:
+                    conv = get_conversation_template(self._model)
+                    if self._system_message:
+                        conv.set_system_message(self._system_message)
+                    conv = self._add_few_shot_examples(conv)
+                    conv.append_message(conv.roles[0], input_context)
+                    conv.append_message(conv.roles[1], None)
+                    prompt = conv.get_prompt()
                 prompt = fix_text(prompt)
                 num_tokens = self.get_num_tokens(prompt)
                 if num_tokens <= self.max_tokens() - self.num_output_tokens(

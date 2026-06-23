@@ -228,6 +228,12 @@ class ListwiseRankLLM(RankLLM, ABC):
         end_pos = rank_end
         start_pos = rank_end - window_size
 
+        # Clamp window_size to actual document count to avoid skipping the loop
+        # when window_size > (rank_end - rank_start)
+        if window_size > (rank_end - rank_start):
+            window_size = rank_end - rank_start
+            start_pos = rank_end - window_size
+
         # end_pos > rank_start ensures that the list is non-empty while allowing last window to be smaller than window_size
         # start_pos + step != rank_start prevents processing of redundant windows (e.g. 0-20, followed by 0-10)
         while end_pos > rank_start and start_pos + step != rank_start:
@@ -278,6 +284,12 @@ class ListwiseRankLLM(RankLLM, ABC):
             self.shuffle_and_rescore([rerank_result], rank_start, rank_end)
         end_pos = rank_end
         start_pos = rank_end - window_size
+
+        # Clamp window_size to actual document count to avoid skipping the loop
+        if window_size > (rank_end - rank_start):
+            window_size = rank_end - rank_start
+            start_pos = rank_end - window_size
+
         # end_pos > rank_start ensures that the list is non-empty while allowing last window to be smaller than window_size
         # start_pos + step != rank_start prevents processing of redundant windows (e.g. 0-20, followed by 0-10)
         while end_pos > rank_start and start_pos + step != rank_start:
