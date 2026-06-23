@@ -15,6 +15,12 @@
 # 修改下面的配置区域来适配你的环境
 ###############################################################################
 
+# 确保必要的目录存在
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+OUTPUT_DIR="/cfs_cloud_code/jiangkailin/Setwise/ranker_output/baseline_ranker_all"
+LOG_DIR="${OUTPUT_DIR}/logs"
+mkdir -p "${LOG_DIR}"
+
 # ============================================================
 # ========== 配置区域（按需修改） =============================
 # ============================================================
@@ -24,13 +30,11 @@ NUM_GPUS=4
 GPU_IDS=(0 1 2 3)
 
 # 脚本路径（使用当前目录下的 python 脚本）
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PYTHON_SCRIPT="${SCRIPT_DIR}/run_jsonl_pipeline_v3.py"
 
 
 # 数据路径
 INPUT_FILE="/cfs_cloud_code/jiangkailin/Setwise/processed_data/short_closed/rankify_short_closed_1000case.jsonl"
-OUTPUT_DIR="/cfs_cloud_code/jiangkailin/Setwise/ranker_output/baseline_ranker_all"
 NUM_ENTRIES="all"   # "all" 或具体数字如 "100"
 
 # 输出文件名
@@ -83,9 +87,8 @@ GENERATORS=(
     "Qwen/Qwen3-8B"
 )
 
-# 日志目录
+# 日志目录（已在脚本开始处创建）
 LOG_DIR="${OUTPUT_DIR}/logs"
-mkdir -p "${LOG_DIR}"
 
 # ============================================================
 # ========== 工具函数 =========================================
@@ -206,6 +209,9 @@ echo ""
 RANK_START_TIME=$(date +%s)
 RANK_TASK_IDX=0
 TOTAL_RANK_TASKS=${#RERANKERS[@]}
+
+# Ensure log directory exists before starting ranking tasks
+mkdir -p "${LOG_DIR}" || { echo "FATAL: Cannot create log directory ${LOG_DIR}"; exit 1; }
 
 for reranker in "${RERANKERS[@]}"; do
     RANK_TASK_IDX=$((RANK_TASK_IDX + 1))
